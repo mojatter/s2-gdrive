@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials"
@@ -85,13 +87,45 @@ func decodeConfig(extra json.RawMessage) (Config, error) {
 	return c, nil
 }
 
-// loadCredentials reads c.CredentialsFile, accepting only the types in credentialTypes, or detects Application Default Credentials.
+// ErrNoCredentials is returned when credentials_file is empty and neither DefaultCredentialsFile nor Application Default Credentials exist.
+var ErrNoCredentials = errors.New("gdrive: no credentials found")
+
+// ConfigDir is where s2-gdrive keeps its own files: $XDG_CONFIG_HOME/s2-gdrive, else ~/.config/s2-gdrive.
+func ConfigDir() (string, error) {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return filepath.Join(dir, "s2-gdrive"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("gdrive: config dir: %w", err)
+	}
+	return filepath.Join(home, ".config", "s2-gdrive"), nil
+}
+
+// DefaultCredentialsFile is the file used when credentials_file is empty, which `s2-gdrive auth` writes.
+func DefaultCredentialsFile() (string, error) {
+	dir, err := ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "credentials.json"), nil
+}
+
+// loadCredentials reads c.CredentialsFile, else DefaultCredentialsFile when it exists, else detects Application Default Credentials.
+// A file must be one of the types in credentialTypes.
 func loadCredentials(c Config) (*auth.Credentials, error) {
 	opts := &credentials.DetectOptions{Scopes: []string{drive.DriveScope}, Subject: c.Subject}
 	if c.CredentialsFile == "" {
+		if def, err := DefaultCredentialsFile(); err == nil {
+			if _, err := os.Stat(def); err == nil {
+				c.CredentialsFile = def
+			}
+		}
+	}
+	if c.CredentialsFile == "" {
 		creds, err := credentials.DetectDefault(opts)
 		if err != nil {
-			return nil, fmt.Errorf("gdrive: detect credentials: %w", err)
+			return nil, fmt.Errorf("%w (run `s2-gdrive auth` to create them, or set credentials_file): %w", ErrNoCredentials, err)
 		}
 		return creds, nil
 	}

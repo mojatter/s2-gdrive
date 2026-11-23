@@ -72,3 +72,37 @@ func TestNewStorageRequiresRoot(t *testing.T) {
 	_, err := s2.NewStorage(context.Background(), s2.Config{Type: Type})
 	require.ErrorIs(t, err, s2.ErrRequiredConfigRoot)
 }
+
+func TestLoadDefaultCredentials(t *testing.T) {
+	testCases := []struct {
+		caseName    string
+		credentials string
+		wantErr     error
+	}{
+		{caseName: "written by s2-gdrive auth", credentials: `{"type":"authorized_user","client_id":"id","client_secret":"secret","refresh_token":"token"}`},
+		{caseName: "none", wantErr: ErrNoCredentials},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.caseName, func(t *testing.T) {
+			dir := t.TempDir()
+			// Keep the machine's own ADC out of reach.
+			t.Setenv("XDG_CONFIG_HOME", dir)
+			t.Setenv("HOME", dir)
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(dir, "none.json"))
+			if tc.credentials != "" {
+				def, err := DefaultCredentialsFile()
+				require.NoError(t, err)
+				require.Equal(t, filepath.Join(dir, "s2-gdrive", "credentials.json"), def)
+				require.NoError(t, os.MkdirAll(filepath.Dir(def), 0o700))
+				require.NoError(t, os.WriteFile(def, []byte(tc.credentials), 0o600))
+			}
+			creds, err := loadCredentials(Config{})
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, creds)
+		})
+	}
+}
