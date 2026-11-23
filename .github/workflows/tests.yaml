@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@v7
+      -
+        # go-version-file would install go.mod's exact x.y.0; take its minor and the latest patch.
+        name: Pick Go minor from go.mod
+        id: go
+        run: echo "minor=$(awk '/^go [0-9]/ {print $2}' go.mod | cut -d. -f1-2)" >> "$GITHUB_OUTPUT"
+      -
+        name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.go.outputs.minor }}
+          check-latest: true
+      -
+        name: Run go test
+        run: go test -race -v ./...
+      -
+        name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.11.4
+      -
+        name: Build and lint cmd/s2-gdrive-server
+        working-directory: cmd/s2-gdrive-server
+        run: |
+          go build ./...
+          golangci-lint run ./...

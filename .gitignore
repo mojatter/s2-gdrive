@@ -1,0 +1,5 @@
+*.test
+*.out
+coverage.*
+/s2-gdrive-server
+/cmd/s2-gdrive-server/s2-gdrive-server

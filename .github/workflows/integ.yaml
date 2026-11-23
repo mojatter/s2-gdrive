@@ -1,0 +1,51 @@
+name: Integration (real Drive)
+
+# Runs the s2test suite against a real Drive folder. Set the repository secret
+# S2_GDRIVE_TEST_ROOT to the folder ID and S2_GDRIVE_TEST_CREDENTIALS to a
+# credential JSON that may write there; the job is skipped without them.
+on:
+  workflow_dispatch:
+
+jobs:
+  integ:
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Check secrets
+        id: secrets
+        env:
+          ROOT: ${{ secrets.S2_GDRIVE_TEST_ROOT }}
+          CREDENTIALS: ${{ secrets.S2_GDRIVE_TEST_CREDENTIALS }}
+        run: |
+          if [ -n "$ROOT" ] && [ -n "$CREDENTIALS" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::S2_GDRIVE_TEST_ROOT or S2_GDRIVE_TEST_CREDENTIALS is not set; skipping."
+          fi
+      -
+        name: Checkout
+        if: steps.secrets.outputs.ok == 'true'
+        uses: actions/checkout@v7
+      -
+        name: Pick Go minor from go.mod
+        if: steps.secrets.outputs.ok == 'true'
+        id: go
+        run: echo "minor=$(awk '/^go [0-9]/ {print $2}' go.mod | cut -d. -f1-2)" >> "$GITHUB_OUTPUT"
+      -
+        name: Set up Go
+        if: steps.secrets.outputs.ok == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.go.outputs.minor }}
+          check-latest: true
+      -
+        name: Run the suite against Drive
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          S2_GDRIVE_TEST_ROOT: ${{ secrets.S2_GDRIVE_TEST_ROOT }}
+          CREDENTIALS: ${{ secrets.S2_GDRIVE_TEST_CREDENTIALS }}
+        run: |
+          creds="$RUNNER_TEMP/credentials.json"
+          printf '%s' "$CREDENTIALS" > "$creds"
+          export S2_GDRIVE_TEST_EXTRA="{\"credentials_file\":\"$creds\",\"permanent_delete\":true}"
+          go test -v -count=1 -timeout 60m -run 'Integ' ./...
