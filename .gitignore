@@ -1,5 +1,8 @@
 *.test
 *.out
 coverage.*
-/s2-gdrive-server
-/cmd/s2-gdrive-server/s2-gdrive-server
+/s2-gdrive
+/cmd/s2-gdrive/s2-gdrive
+
+# go.work checksums; the go command regenerates it on demand
+/go.work.sum

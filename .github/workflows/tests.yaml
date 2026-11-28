@@ -35,8 +35,8 @@ jobs:
         with:
           version: v2.11.4
       -
-        name: Build and lint cmd/s2-gdrive-server
-        working-directory: cmd/s2-gdrive-server
+        name: Test and lint cmd/s2-gdrive
+        working-directory: cmd/s2-gdrive
         run: |
-          go build ./...
+          go test -race -v ./...
           golangci-lint run ./...

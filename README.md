@@ -4,7 +4,31 @@ A Google Drive backend for [s2](https://github.com/mojatter/s2). It stores objec
 
 Drive works well as a modest backup target or source. It is not suited to bulk transfer: see [Request cost](#request-cost).
 
+## Quick start
+
+```sh
+go install github.com/mojatter/s2-gdrive/cmd/s2-gdrive@latest
+
+s2-gdrive auth     # once: set up an OAuth client and sign in to Google Drive
+s2-gdrive server   # s2-server on the folder "s2" of your My Drive
+```
+
+The S3 API listens on `:9000` and the web console on `:9001`, as with s2-server.
+
 ## Usage
+
+### s2-gdrive server
+
+s2-server picks its backends at build time, so this repository ships its own build of it with the `gdrive` backend added. `s2-gdrive server` takes s2-server's flags, config file and `S2_SERVER_*` variables, with two different defaults:
+
+- The type is `gdrive`, unless `S2_SERVER_TYPE` or the config file's `type` says otherwise.
+- The root is `root/s2`, the folder `s2` in My Drive, created by the first write. Each folder in it is a bucket. Point it elsewhere with `-root`, `S2_SERVER_ROOT` or `root`, giving a folder ID.
+
+```sh
+S2_SERVER_ROOT='<folderID>' \
+S2_SERVER_EXTRA='{"credentials_file":"/path/to/key.json"}' \
+s2-gdrive server
+```
 
 ### As a library
 
@@ -27,26 +51,13 @@ strg, err := s2.NewStorage(ctx, s2.Config{
 
 `Root` is the ID of the Drive folder the storage lives in (the last part of the folder's URL, or `root` for My Drive's root), optionally followed by `/prefix`. `NewStorage` checks that the folder exists and is a folder.
 
-### As a server
-
-s2-server picks its backends at build time, so this repository ships its own build of it with the `gdrive` backend added. It takes the same flags and variables:
-
-```sh
-go install github.com/mojatter/s2-gdrive/cmd/s2-gdrive-server@latest
-
-S2_SERVER_TYPE=gdrive \
-S2_SERVER_ROOT='<folderID>' \
-S2_SERVER_EXTRA='{"credentials_file":"/path/to/credentials.json"}' \
-s2-gdrive-server
-```
-
 ### Settings
 
 These go under `extra`. Unknown keys are rejected, so a misspelt one does not get silently ignored.
 
 | Key | Meaning |
 | --- | --- |
-| `credentials_file` | A `service_account`, `authorized_user`, `impersonated_service_account` or `external_account` JSON file. Empty uses Application Default Credentials. |
+| `credentials_file` | A `service_account`, `authorized_user`, `impersonated_service_account` or `external_account` JSON file. Empty uses the file `s2-gdrive auth` writes, `~/.config/s2-gdrive/credentials.json` (under `$XDG_CONFIG_HOME` when set), and without it Application Default Credentials. |
 | `subject` | The user a service account impersonates through domain-wide delegation. Requires a `service_account` file. |
 | `permanent_delete` | `Delete` and `DeleteRecursive` delete files outright instead of moving them to the trash. |
 
@@ -54,9 +65,25 @@ These go under `extra`. Unknown keys are rejected, so a misspelt one does not ge
 
 Service accounts have no storage quota and cannot own files. A service account given a My Drive folder can read and update the files already there, but cannot create new ones. One of these setups works:
 
-1. **Shared drive (Workspace).** A service account key, with the service account added as a member of the shared drive that holds the root folder.
-2. **Domain-wide delegation (Workspace).** A service account key with `subject` set to the user whose Drive is used.
-3. **Personal Drive.** An `authorized_user` file (client ID, client secret, refresh token) issued with the `https://www.googleapis.com/auth/drive` scope, for example by `gcloud auth application-default login --scopes=https://www.googleapis.com/auth/drive,https://www.googleapis.com/auth/cloud-platform` or by an OAuth client of your own. s2-gdrive only reads the file.
+1. **Personal Drive.** Sign in with `s2-gdrive auth`, below.
+2. **Shared drive (Workspace).** A service account key, with the service account added as a member of the shared drive that holds the root folder.
+3. **Domain-wide delegation (Workspace).** A service account key with `subject` set to the user whose Drive is used.
+
+#### s2-gdrive auth
+
+Google lets an app read a Drive only once the app is registered, as an OAuth client. s2-gdrive does not ship one of its own, so `s2-gdrive auth` registers s2-gdrive for you alone, in a Google Cloud project owned by your Google account. A project is a free container for such registrations; a personal Gmail account can create one, and no billing account is needed. It is done once, in four steps in your browser, and needs nothing installed but s2-gdrive.
+
+1. **Project and Drive API.** It opens the page that creates a project, says what to type, and asks for the project ID the page shows; then the page that enables the Drive API. A Google account new to Google Cloud accepts its terms on the first visit.
+2. **Consent screen** and 3. **test users.** These have no API, so it opens each Cloud Console page, says what to choose there and waits for Enter.
+4. **Client.** It opens the page that creates a *Desktop app* client and goes on as soon as the browser downloads its `client_secret_*.json` (looking in Downloads, Desktop, the home directory and the current directory). Press Enter to give a path instead; dragging the file into the terminal works.
+
+It then opens Google's sign-in page and receives the answer on a loopback port. When the browser runs on another machine, the page it ends on does not load; paste that address into the terminal instead. The sign-in is saved as an `authorized_user` file, `credentials.json`, readable only by you, beside a copy of the client as `client_secret.json`, both in `~/.config/s2-gdrive/` (or `-dir`, in which case the server needs `credentials_file` pointed at it; auth prints the command).
+
+A run stopped part-way resumes at the step it stopped in. A Desktop app `client_secret_*.json` already on the machine, or `-client <path>`, skips the four steps altogether.
+
+While the OAuth app's publishing status is *Testing*, Google ends the sign-in after 7 days. `s2-gdrive server` then stops with "the Google sign-in has expired or was revoked", and `s2-gdrive auth` signs in again with the saved client, without asking anything first. Pressing *Publish app* on the Audience page stops the expiry; Google then shows an "unverified app" warning at sign-in, which is harmless for an app only you use.
+
+If you use gcloud, `gcloud auth application-default login --client-id-file=<client JSON> --scopes=https://www.googleapis.com/auth/drive,https://www.googleapis.com/auth/cloud-platform` signs in through Application Default Credentials instead, with the same OAuth client; s2-gdrive reads them when `credentials.json` is absent. `gcloud auth login` sets up gcloud itself and is not read by client libraries.
 
 ## How objects map to Drive
 
