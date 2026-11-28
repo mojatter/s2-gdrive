@@ -38,5 +38,7 @@ jobs:
         name: Test and lint cmd/s2-gdrive
         working-directory: cmd/s2-gdrive
         run: |
+          # go.work hides a go.mod that lags the root module it replaces.
+          GOWORK=off go mod tidy -diff
           go test -race -v ./...
           golangci-lint run ./...
