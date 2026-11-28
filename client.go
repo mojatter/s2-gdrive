@@ -1,6 +1,7 @@
 package gdrive
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,9 +11,22 @@ import (
 	"strings"
 	"time"
 
+	"cloud.google.com/go/auth"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/googleapi"
 )
+
+// ErrSignInExpired is returned when Google refuses the saved sign-in: it expired, as it does after 7 days for an app in Testing, or was revoked.
+var ErrSignInExpired = errors.New("gdrive: the Google sign-in has expired or was revoked; run `s2-gdrive auth` to sign in again")
+
+// mapAuthError wraps a token refresh Google answers with invalid_grant as ErrSignInExpired.
+func mapAuthError(err error) error {
+	var authErr *auth.Error
+	if errors.As(err, &authErr) && bytes.Contains(authErr.Body, []byte("invalid_grant")) {
+		return fmt.Errorf("%w: %w", ErrSignInExpired, err)
+	}
+	return err
+}
 
 // fileFields are the File fields every request reads back.
 const fileFields = "id,name,mimeType,size,modifiedTime,md5Checksum,appProperties"
@@ -100,7 +114,8 @@ func (c *sdkClient) create(ctx context.Context, f *drive.File, media io.Reader) 
 	call := c.svc.Files.Create(f).SupportsAllDrives(true).Fields(fileFields).Context(ctx)
 	if media != nil {
 		// Without the option the client sniffs the type from the body.
-		return call.Media(media, googleapi.ContentType(f.MimeType)).Do()
+		f, err := call.Media(media, googleapi.ContentType(f.MimeType)).Do()
+		return f, mapAuthError(err)
 	}
 	var out *drive.File
 	// A rejected request created nothing, so only a rate limit is retried.
@@ -118,7 +133,8 @@ func (c *sdkClient) update(ctx context.Context, id string, f *drive.File, addPar
 		call = call.AddParents(addParent).RemoveParents(removeParent)
 	}
 	if media != nil {
-		return call.Media(media, googleapi.ContentType(f.MimeType)).Do()
+		f, err := call.Media(media, googleapi.ContentType(f.MimeType)).Do()
+		return f, mapAuthError(err)
 	}
 	var out *drive.File
 	err := c.retry.do(ctx, false, func() error {
@@ -196,7 +212,7 @@ func (r retrier) do(ctx context.Context, idempotent bool, fn func() error) error
 	for attempt := 1; ; attempt++ {
 		err := fn()
 		if err == nil || attempt >= r.attempts || !retryable(err, idempotent) {
-			return err
+			return mapAuthError(err)
 		}
 		// Up to a second of jitter spreads clients that failed together.
 		wait := delay + time.Duration(rand.Int64N(int64(time.Second))) // #nosec G404 -- jitter, not a secret

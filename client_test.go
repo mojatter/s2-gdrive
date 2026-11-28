@@ -7,11 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"cloud.google.com/go/auth"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/googleapi"
@@ -215,4 +217,25 @@ func TestRetrierStopsOnCancel(t *testing.T) {
 
 func TestEscapeQuery(t *testing.T) {
 	require.Equal(t, `a\'b\\c`, escapeQuery(`a'b\c`))
+}
+
+func TestMapAuthError(t *testing.T) {
+	expired := &auth.Error{Body: []byte(`{"error":"invalid_grant","error_description":"Token has been expired or revoked."}`)}
+	testCases := []struct {
+		caseName string
+		err      error
+		want     bool
+	}{
+		{caseName: "expired, through the transport", err: &url.Error{Op: "Get", URL: "https://www.googleapis.com/drive/v3/files", Err: expired}, want: true},
+		{caseName: "another token error", err: &auth.Error{Body: []byte(`{"error":"invalid_client"}`)}},
+		{caseName: "an API error", err: &googleapi.Error{Code: http.StatusForbidden}},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.caseName, func(t *testing.T) {
+			got := mapAuthError(tc.err)
+			require.Equal(t, tc.want, errors.Is(got, ErrSignInExpired))
+			require.ErrorIs(t, got, tc.err)
+		})
+	}
+	require.NoError(t, mapAuthError(nil))
 }
