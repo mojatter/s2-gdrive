@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/mojatter/s2 v0.38.0
-	github.com/mojatter/s2-gdrive v0.0.0
+	github.com/mojatter/s2-gdrive v0.1.0
 	github.com/mojatter/s2/server v0.38.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/oauth2 v0.38.0
@@ -39,6 +39,3 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-// Until the first tag of the root module; drop it before tagging this one.
-replace github.com/mojatter/s2-gdrive => ../..

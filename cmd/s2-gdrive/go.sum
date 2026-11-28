@@ -57,6 +57,8 @@ github.com/googleapis/gax-go/v2 v2.27.0 h1:qe2iQOUzxb3fd6x6ewpIEixPQhJ+0Ihc/RRZh
 github.com/googleapis/gax-go/v2 v2.27.0/go.mod h1:RofiqDw3ehcG4L0H1zO3D2Itpwd3/uS/7wdmbNDF1DE=
 github.com/mojatter/s2 v0.38.0 h1:kVYIR1Irh77EQGWdV2Qd6Ms/QExouZKXeM2firGJH3g=
 github.com/mojatter/s2 v0.38.0/go.mod h1:Fm8jczB128ELH/FkGL0z0P5Ce1UCiaNQKArV3bGByOw=
+github.com/mojatter/s2-gdrive v0.1.0 h1:BpefSqbyhGUnsa/5ryAQj89H6lb17ZoZZ39HO2V/jiQ=
+github.com/mojatter/s2-gdrive v0.1.0/go.mod h1:pB08h5e6jmiqUop/2g/JIlr9zwADAkVXxUkl0Tzux3c=
 github.com/mojatter/s2/server v0.38.0 h1:jsvIep2VdymI/gUb81TqHQtVVOoTok70+jYRfnP8ZO0=
 github.com/mojatter/s2/server v0.38.0/go.mod h1:EVHzXRqO9gcRX/+fuMr15SRX977TEwEmo0jW4uzHdkk=
 github.com/mojatter/wfs v0.9.0 h1:lzBobg5t7Rh5cYayOtmEvdCyjLaZWfF3FeNiG7yA9U0=

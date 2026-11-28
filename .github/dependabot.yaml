@@ -6,13 +6,8 @@ updates:
       - /cmd/s2-gdrive
     schedule:
       interval: weekly
-    allow:
-      - dependency-type: direct
-      # cmd/s2-gdrive requires auth only indirectly, through the root module.
-      - dependency-name: "cloud.google.com/go/auth"
-        dependency-type: all
     groups:
-      # cmd/s2-gdrive replaces the root module with ../.., so each dependency moves in both at once.
+      # The root and cmd/s2-gdrive share most dependencies, so each moves in both at once.
       go-dependencies:
         patterns:
           - "*"
