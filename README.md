@@ -74,25 +74,26 @@ Service accounts have no storage quota and cannot own files. A service account g
 Google lets an app read a Drive only once the app is registered, as an OAuth client. s2-gdrive does not ship one of its own, so `s2-gdrive auth` registers s2-gdrive for you alone, in a Google Cloud project owned by your Google account. A project is a free container for such registrations; a personal Gmail account can create one, and no billing account is needed. It is done once, in four steps in your browser, and needs nothing installed but s2-gdrive.
 
 1. **Project and Drive API.** It opens the page that creates a project, says what to type, and asks for the project ID the page shows; then the page that enables the Drive API. A Google account new to Google Cloud accepts its terms on the first visit.
-2. **Consent screen** and 3. **test users.** These have no API, so it opens each Cloud Console page, says what to choose there and waits for Enter.
+2. **Consent screen.** This has no API, so it opens the Cloud Console page, says what to choose there and waits for Enter.
+3. **Test users.** The same, on the Audience page.
 4. **Client.** It opens the page that creates a *Desktop app* client and goes on as soon as the browser downloads its `client_secret_*.json` (looking in Downloads, Desktop, the home directory and the current directory). Press Enter to give a path instead; dragging the file into the terminal works.
 
-It then opens Google's sign-in page and receives the answer on a loopback port. When the browser runs on another machine, the page it ends on does not load; paste that address into the terminal instead. The sign-in is saved as an `authorized_user` file, `credentials.json`, readable only by you, beside a copy of the client as `client_secret.json`, both in `~/.config/s2-gdrive/` (or `-dir`, in which case the server needs `credentials_file` pointed at it; auth prints the command).
+It then opens Google's sign-in page and receives the answer on a loopback port. When the browser runs on another machine, the page it ends on does not load; paste that address into the terminal instead; `-no-browser` only prints the addresses. The sign-in is saved as an `authorized_user` file, `credentials.json`, readable only by you, beside a copy of the client as `client_secret.json`, both in `~/.config/s2-gdrive/` (or `-dir`, in which case the server needs `credentials_file` pointed at it; auth prints the command).
 
-A run stopped part-way resumes at the step it stopped in. A Desktop app `client_secret_*.json` already on the machine, or `-client <path>`, skips the four steps altogether.
+A run stopped part-way offers to resume at the step it stopped in. A Desktop app `client_secret_*.json` already in one of those folders, or `-client <path>`, skips the four steps altogether.
 
-While the OAuth app's publishing status is *Testing*, Google ends the sign-in after 7 days. `s2-gdrive server` then stops with "the Google sign-in has expired or was revoked", and `s2-gdrive auth` signs in again with the saved client, without asking anything first. Pressing *Publish app* on the Audience page stops the expiry; Google then shows an "unverified app" warning at sign-in, which is harmless for an app only you use.
+While the OAuth app's publishing status is *Testing*, Google ends the sign-in after 7 days. `s2-gdrive server` then fails to start with "the Google sign-in has expired or was revoked", and one already running fails each request. `s2-gdrive auth` signs in again with the saved client, without asking anything first; restart the server afterwards. Pressing *Publish app* on the Audience page stops the expiry; Google then shows an "unverified app" warning at sign-in, which is harmless for an app only you use.
 
-If you use gcloud, `gcloud auth application-default login --client-id-file=<client JSON> --scopes=https://www.googleapis.com/auth/drive,https://www.googleapis.com/auth/cloud-platform` signs in through Application Default Credentials instead, with the same OAuth client; s2-gdrive reads them when `credentials.json` is absent. `gcloud auth login` sets up gcloud itself and is not read by client libraries.
+If you use gcloud, `gcloud auth application-default login --client-id-file ~/.config/s2-gdrive/client_secret.json --scopes=https://www.googleapis.com/auth/drive,https://www.googleapis.com/auth/cloud-platform` signs in through Application Default Credentials instead, with the same OAuth client; s2-gdrive reads them when `credentials.json` is absent. gcloud insists on the `cloud-platform` scope, and the sign-in replaces the ADC other tools on the machine use. `gcloud auth login` sets up gcloud itself and is not read by client libraries.
 
 ## How objects map to Drive
 
 The `/`-separated segments of an object name map to nested folders under the root folder, and the last segment is a file: `a/b/c.txt` is the file `c.txt` in folder `b` in folder `a`. Every lookup walks the segments with one `files.list` per segment. Trashed items are never seen.
 
 - **Metadata** is stored in the file's `appProperties`. **Content-Type** is the file's `mimeType`. **ETag** is the quoted `md5Checksum`.
-- **Overwriting** an object uploads new content to the same file ID. **`Move`** is a single rename-and-reparent of the same ID, so no data is streamed and metadata is kept. **`Copy`** uses `files.copy`.
+- **Overwriting** an object uploads new content to the same file ID. **`Move`** is a single rename-and-reparent of the same ID, so no data is streamed and metadata is kept. **`Copy`** uses `files.copy`. A `Copy` or `Move` onto an existing object removes the file it replaces, as `Delete` would, once the new one is in place. With a directory marker on either side, both fall back to reading and writing the body, which overwrites in place.
 - **Directory markers** (names ending in `/`, as the AWS console writes them) are the folder itself, carrying `appProperties` that record the marker, its Content-Type and its metadata. A marker cannot hold a body; a `Put` with one is refused with `errors.ErrUnsupported`.
-- **Empty folders go with their last object.** After a `Delete` or `Move`, any folder the operation left empty is removed, working upward and stopping at a folder that holds a marker, so a prefix disappears from listings as it does on S3. The configured root folder is never removed. A folder emptied by someone else outside s2 still lists as a common prefix.
+- **Empty folders go with their last object.** After a `Delete`, `DeleteRecursive` or `Move`, any folder the operation left empty is removed, working upward and stopping at a folder that holds a marker, so a prefix disappears from listings as it does on S3. The root folder itself is never removed; folders named by a prefix in the root are. A folder emptied by someone else outside s2 still lists as a common prefix.
 - **Listing order** is produced in Go, because Drive cannot sort or filter by `name >`. Each folder is read completely and sorted, and a recursive listing walks folders depth-first, which is already in lexicographic order. A continuation token is simply the last key returned.
 
 ## Differences from other backends
@@ -102,23 +103,23 @@ The `/`-separated segments of an object name map to nested folders under the roo
 - **Conditional uploads.** A condition that already fails is reported as usual (`ErrPreconditionFailed`, or `ErrNotExist` for `IfMatch` on a missing object). A condition that holds cannot be kept true until the write lands, so the upload is refused with `errors.ErrUnsupported` and nothing is written. s2-server answers such a request with `501 NotImplemented`.
 - **No `SignedURL`.** It returns `errors.ErrUnsupported`.
 - **`Open` cannot detect changes.** It reads the file ID that `Get` or `List` returned. It does not return `ErrModified` if the object has since been replaced, and a file that has since been trashed can still be read. `s2test.TestStorageOpenSinceGet` is therefore not run.
-- **Google Workspace files and shortcuts** (Docs, Sheets, …) have no stored bytes. `List` and `Exists` report them, with no ETag and the Workspace `mimeType`. `Get` and `Open` return `errors.ErrUnsupported`, which s2-server answers with `403 InvalidObjectState`. Writing, copying or moving onto their name is refused, so a document is never overwritten. Shortcuts are not followed.
+- **Google Workspace files and shortcuts** (Docs, Sheets, …) have no stored bytes. `List` and `Exists` report them, with no ETag and the Workspace `mimeType`. `Get` and `Open` return `errors.ErrUnsupported`, which s2-server answers with `403 InvalidObjectState`. Writing, copying or moving onto their name is refused, so a document is never overwritten; `Delete` and `DeleteRecursive` remove them like any file. Shortcuts are not followed.
 - **Names s2 cannot express** (containing `/`, or exactly `.` or `..`) are skipped by listings and never matched.
 - **Metadata limits.** Drive allows at most 30 `appProperties` per file and 124 bytes per key plus value. A write that exceeds either fails with `gdrive.ErrMetadataLimit`; nothing is truncated. For a marker, each key carries a 2-byte prefix and two entries are taken by the marker itself. `appProperties` are private to the OAuth client that wrote them, so a different client ID sees no metadata.
 - **Content-Type.** An object written without one is stored as `application/octet-stream` (rather than leaving Drive to guess) and reads back as that.
 - **Delete goes to the trash** unless `permanent_delete` is set. Trashed files count against quota until Drive purges them after 30 days. Only the owner of a file can trash it, so in a My Drive folder with several owners, deleting another user's file fails. This does not happen in a shared drive, where files are owned by the organization.
 - **Multiple parents.** Older My Drive files can sit in several folders at once. Such a file is reachable under more than one s2 name, and deleting it under one name removes it under all of them.
-- **Rate limits.** Requests rejected with `429`, or `403 rateLimitExceeded` / `userRateLimitExceeded`, are retried up to five times with truncated exponential backoff (1s doubling to 32s, plus jitter). Reads are also retried on `5xx`. Uploads with a body are not retried by the backend.
+- **Rate limits.** Requests rejected with `429`, or `403 rateLimitExceeded` / `userRateLimitExceeded`, are retried up to five times with truncated exponential backoff (1s doubling to 16s, plus jitter). Reads and deletes are also retried on `5xx`. Uploads with a body are not retried by the backend.
 
 ## Request cost
 
-Without a folder-ID cache, every operation walks the path. A `Get` on `a/b/c/d.txt` costs 4 `files.list` requests plus 1 download, about 600 quota units at Drive's published costs. At the per-user limit of 325,000 units a minute, that is roughly 540 such reads a minute. Reading 10,000 objects at that depth takes about 19 minutes before download time. A recursive `List` reads every folder in the subtree completely, with one request per 1,000 entries.
+Without a folder-ID cache, every operation walks the path. Reading `a/b/c/d.txt` costs 4 `files.list` requests plus 1 download, about 600 quota units at Drive's published costs. At the per-user limit of 325,000 units a minute, that is roughly 540 such reads a minute. Reading 10,000 objects at that depth takes about 19 minutes before download time. A prefix in the root adds one `files.list` per segment, and s2-server resolves the bucket on every request. A recursive `List` reads each folder it passes completely, with one request per 1,000 entries, and each page starts again from the root.
 
 ## Testing
 
 `go test ./...` runs the s2 conformance suite (`s2test`) against an in-memory model of Drive. The model covers IDs, parents, duplicate names, trash, `appProperties` and `mimeType`. It decodes the JSON the generated client would send, so the null entries used to remove metadata keys are tested as Drive receives them.
 
-The model can only assume Drive's real behaviour. To check that behaviour, the same suite runs against a real Drive folder when these variables are set:
+The model can only assume Drive's real behaviour. To check that behaviour, most of the suite also runs against a real Drive folder when these variables are set:
 
 ```sh
 S2_GDRIVE_TEST_ROOT='<folderID>' \
