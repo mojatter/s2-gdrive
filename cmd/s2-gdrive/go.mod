@@ -3,9 +3,9 @@ module github.com/mojatter/s2-gdrive/cmd/s2-gdrive
 go 1.26.0
 
 require (
-	github.com/mojatter/s2 v0.38.0
+	github.com/mojatter/s2 v0.39.0
 	github.com/mojatter/s2-gdrive v0.1.0
-	github.com/mojatter/s2/server v0.38.0
+	github.com/mojatter/s2/server v0.39.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/oauth2 v0.38.0
 	google.golang.org/api v0.317.0
